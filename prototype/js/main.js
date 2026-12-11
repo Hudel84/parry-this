@@ -112,6 +112,8 @@
       return;
     }
     if (S.paused && e.code === 'KeyQ') { S.paused = false; if (A.ctx) A.ctx.resume(); toTitle(); return; }
+    // N: neuer Lauf ab Legende I (nur so ist der geheime Boss erreichbar)
+    if (e.code === 'KeyN' && newRunAvailable()) { newRun(); return; }
     if (S.mode === 'title') {
       const n = visibleCount();
       if (e.code === 'ArrowLeft' || e.code === 'KeyA') { S.bossIdx = (S.bossIdx + n - 1) % n; titleBoss(); return; }
@@ -151,10 +153,44 @@
     if (S.mode === 'fight') onParryPress();
   });
 
-  // Klick / Touch = Leertaste (fuer Tests am Handy)
-  canvas.addEventListener('pointerdown', () => {
+  // Klick / Touch = Leertaste (fuer Tests am Handy), ausser auf dem "New Run"-Knopf
+  canvas.addEventListener('pointerdown', (e) => {
+    const r = canvas.getBoundingClientRect();
+    const x = (e.clientX - r.left) * (W / r.width), y = (e.clientY - r.top) * (H / r.height);
+    const b = NEW_RUN_BTN;
+    if (newRunAvailable() && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
+      A.resume(); newRun(); return;
+    }
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
   });
+
+  // ---------- Neuer Lauf ----------
+  const NEW_RUN_BTN = { x: W - 310, y: H - 165, w: 270, h: 64 };
+  function newRunAvailable() {
+    if (S.mode === 'title') return true;
+    if (S.mode === 'dead') return S.realNow - S.modeAt > 1500;
+    if (S.mode === 'complete') return S.realNow - S.modeAt > 1500;
+    return false;
+  }
+  function newRun() {
+    S.paused = false;
+    S.bossIdx = 0;
+    S.run = { clean: true };
+    A.startAmbient(); startFight();
+  }
+  function drawNewRunButton() {
+    if (!newRunAvailable()) return;
+    const b = NEW_RUN_BTN;
+    g.save();
+    g.fillStyle = 'rgba(0,0,0,0.6)';
+    g.fillRect(b.x, b.y, b.w, b.h);
+    g.strokeStyle = R.COLORS.RED; g.lineWidth = 3;
+    g.strokeRect(b.x + 1.5, b.y + 1.5, b.w - 3, b.h - 3);
+    g.font = `34px "IM Fell English SC", serif`;
+    g.fillStyle = R.COLORS.PAPER; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('New Run  (N)', b.x + b.w / 2, b.y + b.h / 2 + 2);
+    g.restore();
+  }
 
   function toTitle() {
     S.mode = 'title'; S.modeAt = S.realNow; S.paused = false;
@@ -480,6 +516,12 @@
     g.textAlign = 'right';
     const tm = S.mode === 'fight' && b.state !== 'dying' ? Math.max(0, S.gameNow - S.fightStart) : S.fightTime;
     g.fillText(fmtTime(tm), W - 40, 50);
+    // Anzeige: laeuft gerade ein fehlerfreier Lauf ab Legende I?
+    if (S.run && S.run.clean && !b.def.secret) {
+      g.font = `24px "IM Fell English SC", serif`;
+      g.fillStyle = R.COLORS.RED;
+      g.fillText(`Flawless run · ${ROMAN[S.bossIdx]} of ${ROMAN[MAIN - 1]}`, W - 40, 84);
+    }
     g.restore();
   }
 
@@ -531,6 +573,7 @@
       g.fillText(S.deathSub, W / 2, H / 2 + 140);
       g.restore();
     }
+    drawNewRunButton();
     if (t > 1500) blinkPrompt('Press Space');
   }
 
@@ -581,6 +624,7 @@
       g.fillText('They say a flawless run, from first legend to last, wakes something else.', W / 2, 380 + rows * 50 + 85);
     }
     g.restore();
+    drawNewRunButton();
     if (t > 1500) blinkPrompt('Press Space');
   }
 
@@ -652,8 +696,9 @@
     }
     g.font = `24px "IM Fell English", serif`;
     g.fillStyle = 'rgba(232,220,192,0.7)';
-    g.fillText('← →  choose legend   ·   Space: Parry   Esc: Pause / Menu   M: Mute   F1: Timing', W / 2, H - 40);
+    g.fillText('← →  choose legend   ·   N: New Run from Legend I   ·   Space: Parry   Esc: Pause / Menu   M: Mute   F1: Timing', W / 2, H - 40);
     g.restore();
+    drawNewRunButton();
     blinkPrompt(locked ? '' : 'Press Space');
   }
 

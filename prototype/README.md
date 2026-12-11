@@ -7,6 +7,7 @@
 |---|---|
 | Leertaste | Parieren (auch: Start / Weiter / Neustart) |
 | ← → | Im Titelbild: Boss wählen (nur freigeschaltete) |
+| N oder Knopf „New Run“ | Neuer Lauf ab Legende I (im Titelbild, nach Tod und nach dem Abspann). Nur so kann man den geheimen Boss erreichen |
 | Esc | Pause · nach Tod/Sieg: zurück zum Titel |
 | Q (in der Pause) | Kampf abbrechen, zurück zum Titel |
 | M | Ton an/aus |

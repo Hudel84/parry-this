@@ -2,7 +2,7 @@
 
 Ein Boss-Rush, in dem du nur eines kannst: parieren.
 
-**Im Browser spielen:** https://hudel84.github.io/Parry-This/
+**Im Browser spielen:** https://hudel84.github.io/parry-this/
 
 ## Inhalt
 

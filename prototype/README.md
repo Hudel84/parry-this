@@ -7,10 +7,10 @@
 |---|---|
 | Leertaste | Parieren (auch: Start / Weiter / Neustart) |
 | ← → | Im Titelbild: Boss wählen (nur freigeschaltete) |
-| N oder Knopf „New Run“ | Neuer Lauf ab Legende I (im Titelbild, nach Tod und nach dem Abspann). Nur so kann man den geheimen Boss erreichen |
+| R oder Knopf „New Run“ | Neuer Lauf ab Legende I (im Titelbild, nach Tod und nach dem Abspann). Nur so kann man den geheimen Boss erreichen |
 | Esc | Pause · nach Tod/Sieg: zurück zum Titel |
 | Q (in der Pause) | Kampf abbrechen, zurück zum Titel |
-| M | Ton an/aus |
+| F2 | Ton an/aus (oben links steht „Sound off“, solange er aus ist) |
 | F1 | Timing-Anzeige (ms zu früh/zu spät, aktueller Angriff, Kombo-Schlag) |
 | Shift+U (Titel) | Test-Abkürzung: alle Bosse freischalten (zweimal: auch den geheimen) |
 

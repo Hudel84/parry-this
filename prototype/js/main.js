@@ -105,15 +105,17 @@
     if (e.repeat) return;
     A.resume();
     if (e.code === 'F1') { e.preventDefault(); S.debug = !S.debug; return; }
-    if (e.code === 'KeyM') { A.toggleMute(); return; }
+    // Ton an/aus auf F2: weit weg von der Leertaste (M wurde oft aus Versehen gedrueckt)
+    if (e.code === 'F2') { e.preventDefault(); A.toggleMute(); return; }
     if (e.code === 'Escape') {
       if (S.mode === 'fight') { S.paused = !S.paused; if (A.ctx) S.paused ? A.ctx.suspend() : A.ctx.resume(); }
       else if (S.mode === 'dead' || S.mode === 'victory' || S.mode === 'complete') toTitle();
       return;
     }
     if (S.paused && e.code === 'KeyQ') { S.paused = false; if (A.ctx) A.ctx.resume(); toTitle(); return; }
-    // N: neuer Lauf ab Legende I (nur so ist der geheime Boss erreichbar)
-    if (e.code === 'KeyN' && newRunAvailable()) { newRun(); return; }
+    // R: neuer Lauf ab Legende I (nur so ist der geheime Boss erreichbar)
+    // (nicht N: liegt zu nah an der Leertaste)
+    if (e.code === 'KeyR' && newRunAvailable()) { newRun(); return; }
     if (S.mode === 'title') {
       const n = visibleCount();
       if (e.code === 'ArrowLeft' || e.code === 'KeyA') { S.bossIdx = (S.bossIdx + n - 1) % n; titleBoss(); return; }
@@ -188,7 +190,7 @@
     g.strokeRect(b.x + 1.5, b.y + 1.5, b.w - 3, b.h - 3);
     g.font = `34px "IM Fell English SC", serif`;
     g.fillStyle = R.COLORS.PAPER; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('New Run  (N)', b.x + b.w / 2, b.y + b.h / 2 + 2);
+    g.fillText('New Run  (R)', b.x + b.w / 2, b.y + b.h / 2 + 2);
     g.restore();
   }
 
@@ -696,7 +698,7 @@
     }
     g.font = `24px "IM Fell English", serif`;
     g.fillStyle = 'rgba(232,220,192,0.7)';
-    g.fillText('← →  choose legend   ·   N: New Run from Legend I   ·   Space: Parry   Esc: Pause / Menu   M: Mute   F1: Timing', W / 2, H - 40);
+    g.fillText('← →  choose legend   ·   R: New Run from Legend I   ·   Space: Parry   Esc: Pause / Menu   F2: Sound   F1: Timing', W / 2, H - 40);
     g.restore();
     drawNewRunButton();
     blinkPrompt(locked ? '' : 'Press Space');
@@ -814,6 +816,19 @@
       R.woodText(g, 'PAUSED', W / 2, H / 2, `100px "IM Fell English SC", serif`, R.COLORS.PAPER, R.COLORS.INK, 8, 3);
     }
     if (S.debug) drawDebug();
+    if (A.muted) drawMuted();
+  }
+
+  // gut sichtbarer Hinweis, damit niemand ohne Ton spielt, ohne es zu merken
+  function drawMuted() {
+    g.save();
+    g.font = `26px "IM Fell English SC", serif`;
+    g.textAlign = 'left'; g.textBaseline = 'middle';
+    const txt = 'Sound off  \u00b7  F2';
+    const w = g.measureText(txt).width;
+    g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(28, 104, w + 24, 40);
+    g.fillStyle = R.COLORS.RED; g.fillText(txt, 40, 125);
+    g.restore();
   }
 
   // ---------- Hauptschleife ----------

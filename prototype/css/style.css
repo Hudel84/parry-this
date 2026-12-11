@@ -1,0 +1,11 @@
+@font-face { font-family: "IM Fell English"; src: url("../assets/fonts/IMFellEnglish.ttf") format("truetype"); }
+@font-face { font-family: "IM Fell English SC"; src: url("../assets/fonts/IMFellEnglishSC.ttf") format("truetype"); }
+@font-face { font-family: "UnifrakturMaguntia"; src: url("../assets/fonts/UnifrakturMaguntia.ttf") format("truetype"); }
+
+html, body {
+  margin: 0; height: 100%;
+  background: #0a0604;
+  overflow: hidden;
+}
+body { display: flex; align-items: center; justify-content: center; }
+canvas { display: block; cursor: none; image-rendering: auto; }

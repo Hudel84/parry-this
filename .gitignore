@@ -1,0 +1,16 @@
+# Rohmaterial und Entwurfsbilder (nicht Teil des Spiels)
+_raw/
+Designer.png
+
+# Alte, vom Spiel nicht mehr genutzte Grafik-Versionen
+prototype/assets/boss/ritter_v1/
+prototype/assets/boss/ritter_v2/
+prototype/assets/hands_v1/
+
+# System / Python
+__pycache__/
+*.pyc
+Thumbs.db
+desktop.ini
+.DS_Store
+~$*

@@ -10,13 +10,25 @@ from scipy import ndimage
 # Datei -> Liste von (x, y) Saatpunkten mitten in der falschen Papierflaeche
 HOLES = {
     'boss/bandit/fallen': [(374, 268)],
+    # zweiter Durchgang
+    'boss/ceo/idle': [(123, 368)],                      # Spalt zwischen Arm und Jackett
+    'boss/gitgud/idle': [(480, 399)],                   # Dreieck zwischen Unterarm und Sensenstiel
+    'boss/gitgud/windupB': [(466, 459), (499, 318)],
+    'boss/henker/fallen': [(757, 228)],                 # Bodenflaeche unter dem Kopf
+    'boss/hexe/strikeA': [(470, 643)],                  # Riss im Kleidsaum
+    'boss/ritter/fallen': [(485, 524)],                 # Luecke hinter dem Knie
+    'boss/ritter/strikeA': [(117, 497)],                # Loecher im Umhang
+    'boss/ritter/strike_overhead': [(117, 497)],
+    'boss/ritter/strikeB': [(222, 551)],
+    'boss/ritter/strike_sweep': [(222, 551)],
+    'boss/ritter/windupB': [(121, 584)],
+    'boss/ritter/windup_sweep': [(121, 584)],
     'boss/bandit/idle': [(233, 283)],
     'boss/ceo/strikeA': [(406, 420), (380, 324)],
     'boss/ceo/windupA': [(130, 220)],
     'boss/gitgud/fallen': [(705, 314), (677, 311)],      # Inneres der Dornenkrone
-    'boss/gitgud/strikeA': [(380, 254)],
-    'boss/gitgud/strikeB': [(218, 322), (456, 261)],
-    'boss/gitgud/windupB': [(466, 459)],
+    'boss/gitgud/strikeA': [(380, 254), (189, 173)],
+    'boss/gitgud/strikeB': [(218, 322), (456, 261), (252, 236)],
     'boss/henker/idle': [(160, 393)],
     'boss/hexe/stagger': [(266, 348)],
     'boss/hexe/strikeB': [(535, 423), (491, 346)],

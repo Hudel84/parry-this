@@ -29,13 +29,14 @@ HOLES = {
     'boss/gitgud/fallen': [(705, 314), (677, 311)],      # Inneres der Dornenkrone
     'boss/gitgud/strikeA': [(380, 254), (189, 173)],
     'boss/gitgud/strikeB': [(218, 322), (456, 261), (252, 236)],
-    'boss/henker/idle': [(160, 393)],
+    'boss/henker/idle': [(160, 393), (430, 205)],      # + Flaeche zwischen Oberarm und Axtstiel
     'boss/hexe/stagger': [(266, 348)],
     'boss/hexe/strikeB': [(535, 423), (491, 346)],
     'boss/ritter/windupA': [(232, 210)],
     'boss/ritter/windup_overhead': [(232, 210)],
     'boss/ritter/idle': [(308, 515)],
     'boss/samurai/windupB': [(202, 134), (141, 213)],
+    'boss/samurai/idle': [(265, 330), (51, 435)],       # Spalten zwischen Armen und Mantel
 }
 
 def fix(path, seeds):
@@ -48,11 +49,16 @@ def fix(path, seeds):
     # Tinte verdicken, damit die Flutung nicht durch Haarrisse in Haut/Stoff laeuft
     cand = paperlike & ~ndimage.binary_dilation(~paperlike, iterations=2)
     lab, _ = ndimage.label(cand)
+    # Fallback fuer schmale Spalten: weniger stark verdickte Tinte
+    lab1, _ = ndimage.label(paperlike & ~ndimage.binary_dilation(~paperlike, iterations=1))
     hole = np.zeros(L.shape, bool)
     for x, y in seeds:
         if alpha[y, x] < 0.5:
             continue
         i = lab[y, x]
+        if i == 0 and lab1[y, x]:
+            hole |= lab1 == lab1[y, x]
+            continue
         if i == 0:
             print('  Saatpunkt nicht auf Papier:', path, x, y); continue
         hole |= lab == i

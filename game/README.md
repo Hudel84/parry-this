@@ -1,4 +1,4 @@
-# Parry This! — Prototyp „Boss Rush“
+# Parry This! — Boss Rush
 
 **Starten:** `index.html` doppelklicken (Chrome, Edge oder Firefox). Kein Server und keine Installation nötig.
 
@@ -65,7 +65,7 @@ Hinweis: In `assets/boss/ritter/` liegen evtl. noch die alten Dateinamen (windup
 3. Eintrag in `PT.BOSSES` (data.js), Posen-Werte in `PT.BOSS_POSES` (assets.js), Hintergrund in `PT.IMAGES`.
 
 ## Sounds neu einbetten
-Nach Änderungen in `assets/sfx/`: `python tools/build_sfx.py .` im Prototyp-Ordner ausführen.
+Nach Änderungen in `assets/sfx/`: `python tools/build_sfx.py .` im Spielordner ausführen.
 
 ## Credits
 Grafiken: Freebeat, Nano Banana 3 (je Boss ein Posen-Sheet für einheitliches Aussehen; Hintergründe; Hände). Sounds: ElevenLabs Sound Effects.

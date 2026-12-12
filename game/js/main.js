@@ -12,7 +12,7 @@
 
   // ---------- Zustand ----------
   const S = (PT.State = {
-    mode: 'loading',          // loading | title | fight | dead | victory | complete
+    mode: 'loading',          // loading | menu | select | fight | dead | victory | complete
     bossIdx: 0,               // aktueller / ausgewaehlter Boss (Index in PT.BOSSES)
     introAt: -1e9,            // Echtzeit: Boss-Vorstellung
     paused: false,
@@ -33,22 +33,49 @@
     clang: null,              // { at, x, y, seed }
     shake: 0,
     flash: null,              // { color, at, dur }
-    stats: loadStats(),
+    saves: null,              // alle Spielstaende { active, slots[] }
+    stats: null,              // = aktiver Spielstand
     newBest: false,
+    menuIdx: 0,               // Auswahl im Hauptmenue
+    confirmNew: false,        // "Spielstand ueberschreiben?" wartet auf Bestaetigung
+    run: null,                // { hardcore } waehrend eines Laufs
   });
 
-  function loadStats() {
-    const base = { deaths: 0, wins: 0, unlocked: 1, bestPer: {}, deathsPer: {}, secretFound: false };
-    try { return Object.assign(base, JSON.parse(localStorage.getItem('parrythis.stats') || '{}')); }
-    catch (e) { return base; }
+  // ---------- Spielstaende (mehrere Slots, jeder mit eigenem Todeszaehler) ----------
+  const SLOTS = 3;
+  function blankSlot() {
+    return { used: false, deaths: 0, wins: 0, unlocked: 1, bestPer: {}, deathsPer: {}, secretFound: false,
+      hcRuns: 0, hcDeaths: 0, hcBest: 0, hcCleared: 0, last: 0 };
   }
+  function loadSaves() {
+    let data = null;
+    try { data = JSON.parse(localStorage.getItem('parrythis.saves') || 'null'); } catch (e) {}
+    if (!data || !Array.isArray(data.slots)) {
+      data = { active: 0, slots: [] };
+      // Spielstand aus der Zeit vor den Savegames wird zu Slot I
+      try {
+        const old = JSON.parse(localStorage.getItem('parrythis.stats') || 'null');
+        if (old) data.slots[0] = Object.assign(blankSlot(), old, { used: true, last: Date.now() });
+      } catch (e) {}
+    }
+    for (let i = 0; i < SLOTS; i++) data.slots[i] = Object.assign(blankSlot(), data.slots[i] || {});
+    data.active = Math.max(0, Math.min(SLOTS - 1, data.active | 0));
+    return data;
+  }
+  function setSlot(i) { S.saves.active = i; S.stats = S.saves.slots[i]; }
+  S.saves = loadSaves();
+  setSlot(S.saves.active);
   const bossDef = () => PT.BOSSES[S.bossIdx];
   const MAIN = PT.BOSSES.filter((b) => !b.secret).length;   // Anzahl regulaerer Bosse
   const visibleCount = () => MAIN + (S.stats.secretFound ? PT.BOSSES.length - MAIN : 0);
   const legendLabel = (i) => (PT.BOSSES[i].secret ? 'SECRET LEGEND' : `LEGEND ${ROMAN[i]} OF ${ROMAN[MAIN - 1]}`);
   const isLocked = (i) => (PT.BOSSES[i].secret ? !S.stats.secretFound : i >= S.stats.unlocked);
   const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
-  function saveStats() { try { localStorage.setItem('parrythis.stats', JSON.stringify(S.stats)); } catch (e) {} }
+  function saveStats(touch = true) {
+    if (touch) { S.stats.used = true; S.stats.last = Date.now(); }
+    try { localStorage.setItem('parrythis.saves', JSON.stringify(S.saves)); } catch (e) {}
+  }
+  const hardcore = () => !!(S.run && S.run.hardcore);
 
   // ---------- Skalierung auf Fenstergroesse ----------
   function resize() {
@@ -99,24 +126,91 @@
     return C.timeScale;
   }
 
+  // ---------- Hauptmenue ----------
+  // Steuerung: Pfeile hoch/runter (oder W/S) waehlen, links/rechts (A/D) wechselt den Spielstand,
+  // Leertaste oder Enter bestaetigt. Keine Tasten in der Naehe der Leertaste.
+  const MENU = [
+    { id: 'new', label: 'New Game', hint: 'Begin anew at Legend I. Wipes this save.' },
+    { id: 'continue', label: 'Continue', hint: 'Return to the furthest legend this save has reached.' },
+    { id: 'select', label: 'Choose Legend', hint: 'Fight any legend this save has unsealed.' },
+    { id: 'hardcore', label: 'Hardcore', hint: 'One life. Die once and you start over at Legend I. Survive all six and meet the one behind it all.' },
+  ];
+  const MENU_Y0 = 470, MENU_DY = 78;
+  const SLOT_Y = 345;
+  const menuEnabled = (it) => it.id !== 'continue' || S.stats.used;
+  function menuMove(dir) {
+    S.confirmNew = false;
+    do { S.menuIdx = (S.menuIdx + MENU.length + dir) % MENU.length; } while (!menuEnabled(MENU[S.menuIdx]));
+    A.play('glint', { volume: 0.25, rate: 1.5 });
+  }
+  function slotMove(dir) {
+    S.confirmNew = false;
+    setSlot((S.saves.active + SLOTS + dir) % SLOTS);
+    saveStats(false);
+    if (!menuEnabled(MENU[S.menuIdx])) S.menuIdx = 0;
+    A.play('glint', { volume: 0.25, rate: 1.2 });
+  }
+  function menuActivate() {
+    const it = MENU[S.menuIdx];
+    if (!menuEnabled(it)) return;
+    if (it.id === 'new') {
+      if (S.stats.used && !S.confirmNew) { S.confirmNew = true; A.play('glint', { volume: 0.4, rate: 0.7 }); return; }
+      S.confirmNew = false;
+      S.saves.slots[S.saves.active] = blankSlot();
+      setSlot(S.saves.active);
+      saveStats();
+      beginRun(0, false);
+    } else if (it.id === 'continue') {
+      beginRun(Math.min(MAIN, S.stats.unlocked) - 1, false);
+    } else if (it.id === 'select') {
+      S.mode = 'select'; S.modeAt = S.realNow;
+      S.bossIdx = Math.min(MAIN, S.stats.unlocked) - 1;
+      titleBoss();
+    } else if (it.id === 'hardcore') {
+      S.stats.hcRuns++;
+      saveStats();
+      beginRun(0, true);
+    }
+  }
+  function beginRun(idx, hc) {
+    S.paused = false;
+    S.bossIdx = idx;
+    S.run = { hardcore: hc };
+    S.lastFoughtIdx = null;      // immer mit Boss-Vorstellung beginnen
+    saveStats();
+    A.startAmbient(); startFight();
+  }
+
   // ---------- Eingabe ----------
   window.addEventListener('keydown', (e) => {
-    if (e.code === 'Space') e.preventDefault();
+    if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
     if (e.repeat) return;
     A.resume();
     if (e.code === 'F1') { e.preventDefault(); S.debug = !S.debug; return; }
     // Ton an/aus auf F2: weit weg von der Leertaste (M wurde oft aus Versehen gedrueckt)
     if (e.code === 'F2') { e.preventDefault(); A.toggleMute(); return; }
-    if (e.code === 'Escape') {
-      if (S.mode === 'fight') { S.paused = !S.paused; if (A.ctx) S.paused ? A.ctx.suspend() : A.ctx.resume(); }
-      else if (S.mode === 'dead' || S.mode === 'victory' || S.mode === 'complete') toTitle();
+    const confirm = e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter';
+
+    if (S.mode === 'menu') {
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') return menuMove(-1);
+      if (e.code === 'ArrowDown' || e.code === 'KeyS') return menuMove(1);
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') return slotMove(-1);
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') return slotMove(1);
+      if (e.code === 'Escape') { S.confirmNew = false; return; }
+      if (confirm) menuActivate();
       return;
     }
-    if (S.paused && e.code === 'KeyQ') { S.paused = false; if (A.ctx) A.ctx.resume(); toTitle(); return; }
-    // R: neuer Lauf ab Legende I (nur so ist der geheime Boss erreichbar)
-    // (nicht N: liegt zu nah an der Leertaste)
-    if (e.code === 'KeyR' && newRunAvailable()) { newRun(); return; }
-    if (S.mode === 'title') {
+
+    if (e.code === 'Escape') {
+      if (S.mode === 'fight') {
+        // erstes Esc: Pause, zweites Esc: zurueck ins Hauptmenue
+        if (S.paused) { S.paused = false; if (A.ctx) A.ctx.resume(); toMenu(); }
+        else { S.paused = true; if (A.ctx) A.ctx.suspend(); }
+      } else toMenu();
+      return;
+    }
+
+    if (S.mode === 'select') {
       const n = visibleCount();
       if (e.code === 'ArrowLeft' || e.code === 'KeyA') { S.bossIdx = (S.bossIdx + n - 1) % n; titleBoss(); return; }
       if (e.code === 'ArrowRight' || e.code === 'KeyD') { S.bossIdx = (S.bossIdx + 1) % n; titleBoss(); return; }
@@ -126,82 +220,77 @@
         if (S.stats.unlocked >= MAIN) S.stats.secretFound = true;
         S.stats.unlocked = MAIN; saveStats(); return;
       }
+      if (confirm && !isLocked(S.bossIdx)) beginRun(S.bossIdx, false);
+      return;
     }
+
     if (e.code !== 'Space') return;
     if (S.paused) { S.paused = false; if (A.ctx) A.ctx.resume(); return; }
 
-    if (S.mode === 'title') {
-      if (!isLocked(S.bossIdx)) {
-        // Geheimer Boss: nur wer ab Legende I alle am Stueck ohne Tod schafft
-        S.run = { clean: S.bossIdx === 0 };
-        A.startAmbient(); startFight();
+    if (S.mode === 'dead') {
+      if (S.realNow - S.modeAt > 700) {
+        // Hardcore: ein Tod, und alles beginnt von vorn
+        if (hardcore()) { S.bossIdx = 0; S.lastFoughtIdx = null; }
+        startFight();
       }
       return;
     }
-    if (S.mode === 'dead') { if (S.realNow - S.modeAt > 700) startFight(); return; }
     if (S.mode === 'victory') {
       if (S.realNow - S.modeAt > 1800) {
         if (S.bossIdx < MAIN - 1) { S.bossIdx++; startFight(); }
-        else if (S.bossIdx === MAIN - 1 && S.run && S.run.clean && PT.BOSSES[MAIN]) {
-          // perfekter Lauf: der geheime Boss erscheint
+        else if (S.bossIdx === MAIN - 1 && hardcore() && PT.BOSSES[MAIN]) {
+          // Hardcore geschafft: der geheime Boss erscheint
           S.stats.secretFound = true; saveStats();
           S.bossIdx = MAIN; startFight();
         }
-        else { S.mode = 'complete'; S.modeAt = S.realNow; A.play('victory', { volume: 0.8 }); }
+        else {
+          if (hardcore() && bossDef().secret) { S.stats.hcCleared++; saveStats(); }
+          S.mode = 'complete'; S.modeAt = S.realNow; A.play('victory', { volume: 0.8 });
+        }
       }
       return;
     }
-    if (S.mode === 'complete') { if (S.realNow - S.modeAt > 1500) toTitle(); return; }
+    if (S.mode === 'complete') { if (S.realNow - S.modeAt > 1500) toMenu(); return; }
     if (S.mode === 'fight') onParryPress();
   });
 
-  // Klick / Touch = Leertaste (fuer Tests am Handy), ausser auf dem "New Run"-Knopf
+  // Klick / Touch = Leertaste (fuer Tests am Handy); im Hauptmenue: Eintrag anklicken
   canvas.addEventListener('pointerdown', (e) => {
     const r = canvas.getBoundingClientRect();
     const x = (e.clientX - r.left) * (W / r.width), y = (e.clientY - r.top) * (H / r.height);
-    const b = NEW_RUN_BTN;
-    if (newRunAvailable() && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
-      A.resume(); newRun(); return;
+    if (S.mode === 'menu') {
+      A.resume();
+      if (Math.abs(y - SLOT_Y) < 40) { if (x < W / 2 - 200) slotMove(-1); else if (x > W / 2 + 200) slotMove(1); return; }
+      const i = Math.round((y - MENU_Y0) / MENU_DY);
+      if (i >= 0 && i < MENU.length && Math.abs(y - (MENU_Y0 + i * MENU_DY)) < 34 && Math.abs(x - W / 2) < 260 && menuEnabled(MENU[i])) {
+        if (S.menuIdx !== i) S.confirmNew = false;
+        S.menuIdx = i; menuActivate();
+      }
+      return;
     }
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
   });
 
-  // ---------- Neuer Lauf ----------
-  const NEW_RUN_BTN = { x: W - 310, y: H - 165, w: 270, h: 64 };
-  function newRunAvailable() {
-    if (S.mode === 'title') return true;
-    if (S.mode === 'dead') return S.realNow - S.modeAt > 1500;
-    if (S.mode === 'complete') return S.realNow - S.modeAt > 1500;
-    return false;
-  }
-  function newRun() {
-    S.paused = false;
-    S.bossIdx = 0;
-    S.run = { clean: true };
-    A.startAmbient(); startFight();
-  }
-  function drawNewRunButton() {
-    if (!newRunAvailable()) return;
-    const b = NEW_RUN_BTN;
-    g.save();
-    g.fillStyle = 'rgba(0,0,0,0.6)';
-    g.fillRect(b.x, b.y, b.w, b.h);
-    g.strokeStyle = R.COLORS.RED; g.lineWidth = 3;
-    g.strokeRect(b.x + 1.5, b.y + 1.5, b.w - 3, b.h - 3);
-    g.font = `34px "IM Fell English SC", serif`;
-    g.fillStyle = R.COLORS.PAPER; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('New Run  (R)', b.x + b.w / 2, b.y + b.h / 2 + 2);
-    g.restore();
-  }
-
-  function toTitle() {
-    S.mode = 'title'; S.modeAt = S.realNow; S.paused = false;
+  function toMenu() {
+    S.mode = 'menu'; S.modeAt = S.realNow; S.paused = false; S.confirmNew = false;
     if (isLocked(S.bossIdx)) S.bossIdx = Math.min(MAIN, S.stats.unlocked) - 1;
     S.run = null;
+    S.player = null;
+    if (!menuEnabled(MENU[S.menuIdx])) S.menuIdx = 0;
     titleBoss();
     A.setAmbient(0.6, 0.8);
   }
   function titleBoss() { S.boss = new PT.Boss(bossDef()); }
+
+  // kleiner Hinweis unten rechts: Esc fuehrt ins Hauptmenue
+  function escHint() {
+    g.save();
+    g.font = `24px "IM Fell English", serif`;
+    g.fillStyle = 'rgba(232,220,192,0.6)';
+    g.textAlign = 'right'; g.textBaseline = 'middle';
+    g.fillText('Esc: main menu', W - 40, H - 40);
+    g.restore();
+  }
 
   function onParryPress() {
     const b = S.boss, p = S.player;
@@ -261,7 +350,7 @@
     S.deathCause = cause;
     S.fightTime = S.gameNow - S.fightStart;
     S.stats.deaths++;
-    if (S.run) S.run.clean = false;
+    if (hardcore()) S.stats.hcDeaths++;
     const id = bossDef().id;
     S.stats.deathsPer[id] = (S.stats.deathsPer[id] || 0) + 1;
     saveStats();
@@ -319,6 +408,7 @@
       const best = S.stats.bestPer[id];
       if (best == null || S.fightTime < best) { S.stats.bestPer[id] = S.fightTime; S.newBest = true; }
       if (!bossDef().secret) S.stats.unlocked = Math.max(S.stats.unlocked, Math.min(MAIN, S.bossIdx + 2));
+      if (hardcore()) S.stats.hcBest = Math.max(S.stats.hcBest, S.bossIdx + 1);
       saveStats();
     }
   }
@@ -512,17 +602,17 @@
     g.fillText(`Deaths: ${S.stats.deaths}`, 40, 50);
     g.font = `24px "IM Fell English", serif`;
     g.fillStyle = 'rgba(232,220,192,0.7)';
-    g.fillText(`this foe: ${S.stats.deathsPer[b.def.id] || 0}`, 40, 84);
+    g.fillText(`this foe: ${S.stats.deathsPer[b.def.id] || 0}   ·   Save ${ROMAN[S.saves.active]}`, 40, 84);
     g.font = `30px "IM Fell English", serif`;
     g.fillStyle = R.COLORS.PAPER;
     g.textAlign = 'right';
     const tm = S.mode === 'fight' && b.state !== 'dying' ? Math.max(0, S.gameNow - S.fightStart) : S.fightTime;
     g.fillText(fmtTime(tm), W - 40, 50);
-    // Anzeige: laeuft gerade ein fehlerfreier Lauf ab Legende I?
-    if (S.run && S.run.clean && !b.def.secret) {
+    // Hardcore: ein Leben, ein Lauf
+    if (hardcore()) {
       g.font = `24px "IM Fell English SC", serif`;
       g.fillStyle = R.COLORS.RED;
-      g.fillText(`Flawless run · ${ROMAN[S.bossIdx]} of ${ROMAN[MAIN - 1]}`, W - 40, 84);
+      g.fillText(b.def.secret ? 'Hardcore · ???' : `Hardcore · ${ROMAN[S.bossIdx]} of ${ROMAN[MAIN - 1]}`, W - 40, 84);
     }
     g.restore();
   }
@@ -573,10 +663,19 @@
       g.fillStyle = 'rgba(232,220,192,0.75)';
       g.textAlign = 'center';
       g.fillText(S.deathSub, W / 2, H / 2 + 140);
+      if (hardcore()) {
+        g.font = `30px "IM Fell English SC", serif`;
+        g.fillStyle = R.COLORS.RED;
+        g.letterSpacing = '4px';
+        g.fillText('Hardcore  ·  back to Legend I', W / 2, H / 2 + 200);
+        g.letterSpacing = '0px';
+      }
       g.restore();
     }
-    drawNewRunButton();
-    if (t > 1500) blinkPrompt('Press Space');
+    if (t > 1500) {
+      blinkPrompt(hardcore() ? 'Press Space to begin again' : 'Press Space');
+      escHint();
+    }
   }
 
   function drawVictory() {
@@ -595,7 +694,9 @@
     g.restore();
     if (t > 1800) {
       const nxt = S.bossIdx < MAIN - 1 ? PT.BOSSES[S.bossIdx + 1] : null;
-      blinkPrompt(nxt ? `Press Space to face ${nxt.name}` : 'Press Space');
+      const secretNext = hardcore() && S.bossIdx === MAIN - 1 && PT.BOSSES[MAIN];
+      blinkPrompt(nxt ? `Press Space to face ${nxt.name}` : secretNext ? 'Press Space. Something stirs above.' : 'Press Space');
+      escHint();
     }
   }
 
@@ -623,10 +724,9 @@
     if (!S.stats.secretFound) {
       g.font = `30px "UnifrakturMaguntia", serif`;
       g.fillStyle = 'rgba(232,220,192,0.6)';
-      g.fillText('They say a flawless run, from first legend to last, wakes something else.', W / 2, 380 + rows * 50 + 85);
+      g.fillText('They say one who survives all six on a single life wakes something else.', W / 2, 380 + rows * 50 + 85);
     }
     g.restore();
-    drawNewRunButton();
     if (t > 1500) blinkPrompt('Press Space');
   }
 
@@ -658,20 +758,24 @@
     g.restore();
   }
 
-  function drawTitle() {
-    const t = S.realNow;
-    g.fillStyle = 'rgba(8,4,3,0.55)';
-    g.fillRect(0, 0, W, H);
+  function drawLogo(y, size) {
     g.save();
     g.letterSpacing = '4px';
-    const tf = `150px "IM Fell English SC", serif`;
+    const tf = `${size}px "IM Fell English SC", serif`;
     g.font = tf;
-    const w1 = g.measureText('PARRY').width, w2 = g.measureText('THIS!').width, gap = 50;
+    const w1 = g.measureText('PARRY').width, w2 = g.measureText('THIS!').width, gap = size / 3;
     const x0 = W / 2 - (w1 + gap + w2) / 2;
-    R.woodText(g, 'PARRY', x0 + w1 / 2, 170, tf, R.COLORS.PAPER, R.COLORS.INK, 1, 4);
-    R.woodText(g, 'THIS!', x0 + w1 + gap + w2 / 2, 170, tf, R.COLORS.RED, R.COLORS.INK, 2, 4);
-    g.letterSpacing = '0px';
-    R.woodText(g, 'One button. Great legends. Shorter lives.', W / 2, 275, `44px "UnifrakturMaguntia", serif`, R.COLORS.PAPER, 'rgba(0,0,0,0.8)', 3, 2);
+    R.woodText(g, 'PARRY', x0 + w1 / 2, y, tf, R.COLORS.PAPER, R.COLORS.INK, 1, 4);
+    R.woodText(g, 'THIS!', x0 + w1 + gap + w2 / 2, y, tf, R.COLORS.RED, R.COLORS.INK, 2, 4);
+    g.restore();
+  }
+
+  function drawSelect() {
+    g.fillStyle = 'rgba(8,4,3,0.55)';
+    g.fillRect(0, 0, W, H);
+    drawLogo(150, 120);
+    g.save();
+    R.woodText(g, 'Choose your legend', W / 2, 250, `44px "UnifrakturMaguntia", serif`, R.COLORS.PAPER, 'rgba(0,0,0,0.8)', 3, 2);
     // Boss-Auswahl
     const d = bossDef(), locked = isLocked(S.bossIdx);
     const y = 560;
@@ -698,11 +802,73 @@
     }
     g.font = `24px "IM Fell English", serif`;
     g.fillStyle = 'rgba(232,220,192,0.7)';
-    g.fillText('← →  choose legend   ·   R: New Run from Legend I   ·   Space: Parry   Esc: Pause / Menu   F2: Sound   F1: Timing', W / 2, H - 40);
+    g.fillText(`Save ${ROMAN[S.saves.active]}   ·   ← →  choose legend   ·   Space: fight   ·   Esc: main menu   ·   F2: Sound   F1: Timing`, W / 2, H - 40);
     g.restore();
-    drawNewRunButton();
     blinkPrompt(locked ? '' : 'Press Space');
   }
+  function drawMenu() {
+    const t = S.realNow - S.modeAt;
+    const k = clamp01(t / 500);
+    // dunkles Band in der Mitte, damit die Schrift auf dem Bild lesbar bleibt
+    const grd = g.createLinearGradient(W / 2 - 520, 0, W / 2 + 520, 0);
+    grd.addColorStop(0, 'rgba(0,0,0,0)'); grd.addColorStop(0.25, 'rgba(0,0,0,0.6)');
+    grd.addColorStop(0.75, 'rgba(0,0,0,0.6)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grd; g.fillRect(0, 0, W, H);
+    g.save();
+    g.globalAlpha = k;
+    drawLogo(150, 140);
+    R.woodText(g, 'One button. Great legends. Shorter lives.', W / 2, 245, `40px "UnifrakturMaguntia", serif`, R.COLORS.PAPER, 'rgba(0,0,0,0.8)', 3, 2);
+
+    // Spielstand-Auswahl
+    const st = S.stats;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = `26px "IM Fell English SC", serif`;
+    g.fillStyle = R.COLORS.RED;
+    g.letterSpacing = '6px';
+    g.fillText(`SAVE ${ROMAN[S.saves.active]} OF ${ROMAN[SLOTS - 1]}`, W / 2, SLOT_Y - 22);
+    g.letterSpacing = '0px';
+    g.font = `26px "IM Fell English", serif`;
+    g.fillStyle = 'rgba(232,220,192,0.85)';
+    let info = 'Empty. Nothing written here yet.';
+    if (st.used) {
+      const lg = st.secretFound ? `all ${ROMAN[MAIN - 1]} legends + ?` : `Legend ${ROMAN[Math.min(MAIN, st.unlocked) - 1]} of ${ROMAN[MAIN - 1]}`;
+      const hc = st.hcCleared ? `Hardcore cleared ×${st.hcCleared}` : st.hcRuns ? `Hardcore best: ${st.hcBest ? ROMAN[st.hcBest - 1] : '—'}` : 'Hardcore untried';
+      info = `${lg}   ·   ${st.deaths} deaths   ·   ${hc}`;
+    }
+    g.fillText(info, W / 2, SLOT_Y + 16);
+    R.woodText(g, '‹', W / 2 - 430, SLOT_Y, `70px "IM Fell English SC", serif`, R.COLORS.PAPER, R.COLORS.INK, 1, 2);
+    R.woodText(g, '›', W / 2 + 430, SLOT_Y, `70px "IM Fell English SC", serif`, R.COLORS.PAPER, R.COLORS.INK, 2, 2);
+
+    // Eintraege
+    MENU.forEach((it, i) => {
+      const y = MENU_Y0 + i * MENU_DY, sel = i === S.menuIdx, on = menuEnabled(it);
+      const col = !on ? 'rgba(232,220,192,0.28)' : sel ? R.COLORS.RED : R.COLORS.PAPER;
+      const label = sel && it.id === 'new' && S.confirmNew ? 'Wipe this save?' : it.label;
+      R.woodText(g, label, W / 2, y, `${sel ? 58 : 50}px "IM Fell English SC", serif`, col, on ? R.COLORS.INK : null, 40 + i, sel ? 3 : 2);
+      if (sel) {
+        // Klingen links und rechts der Auswahl
+        g.font = `${58}px "IM Fell English SC", serif`;
+        const w = g.measureText(label).width / 2 + 40;
+        const wob = Math.sin(S.realNow / 250) * 4;
+        g.strokeStyle = R.COLORS.RED; g.lineWidth = 4;
+        g.beginPath(); g.moveTo(W / 2 - w - 70 - wob, y); g.lineTo(W / 2 - w - wob, y); g.stroke();
+        g.beginPath(); g.moveTo(W / 2 + w + wob, y); g.lineTo(W / 2 + w + 70 + wob, y); g.stroke();
+        g.fillStyle = R.COLORS.RED;
+        g.beginPath(); g.moveTo(W / 2 - w - wob + 14, y); g.lineTo(W / 2 - w - wob, y - 7); g.lineTo(W / 2 - w - wob, y + 7); g.fill();
+        g.beginPath(); g.moveTo(W / 2 + w + wob - 14, y); g.lineTo(W / 2 + w + wob, y - 7); g.lineTo(W / 2 + w + wob, y + 7); g.fill();
+      }
+    });
+
+    // Hinweis zum gewaehlten Eintrag
+    const it = MENU[S.menuIdx];
+    const hint = it.id === 'new' && S.confirmNew ? `Press Space again to wipe Save ${ROMAN[S.saves.active]} for good. Esc to keep it.` : it.hint;
+    R.woodText(g, hint, W / 2, MENU_Y0 + MENU.length * MENU_DY + 10, `32px "UnifrakturMaguntia", serif`, S.confirmNew ? R.COLORS.RED : 'rgba(232,220,192,0.85)', 'rgba(0,0,0,0.8)', 9, 2);
+    g.font = `24px "IM Fell English", serif`;
+    g.fillStyle = 'rgba(232,220,192,0.7)';
+    g.fillText('↑ ↓  choose   ·   ← →  save slot   ·   Space / Enter: confirm   ·   Esc in a fight: main menu   ·   F2: Sound', W / 2, H - 40);
+    g.restore();
+  }
+
 
   function blinkPrompt(txt) {
     if (Math.floor(S.realNow / 500) % 2) return;
@@ -711,7 +877,7 @@
     g.fillStyle = R.COLORS.PAPER;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText(txt, W / 2, S.mode === 'title' ? H - 110 : H - 90);
+    g.fillText(txt, W / 2, S.mode === 'select' ? H - 110 : H - 90);
     g.restore();
   }
 
@@ -760,14 +926,21 @@
     g.translate(-W / 2, -H / 2);
 
     // ---- Hintergrund ----
-    const bg = S.boss ? R.images[S.boss.def.bg] : null;
-    if (bg) g.drawImage(bg, -80, -45, W + 160, H + 90);
-    g.fillStyle = 'rgba(12,7,5,0.42)';
+    const menuMode = S.mode === 'menu' || S.mode === 'loading';
+    const bg = menuMode ? R.images.bg_menu || R.images.bg_ritter : S.boss ? R.images[S.boss.def.bg] : null;
+    if (bg) {
+      if (menuMode) {
+        // Hauptmenue: Bild atmet ganz langsam (Holzschnitt bleibt ruhig)
+        const z = 1 + 0.015 * Math.sin(S.realNow / 4000);
+        g.drawImage(bg, -80 * z, -45 * z, (W + 160) * z, (H + 90) * z);
+      } else g.drawImage(bg, -80, -45, W + 160, H + 90);
+    }
+    g.fillStyle = menuMode ? 'rgba(12,7,5,0.25)' : 'rgba(12,7,5,0.42)';
     g.fillRect(-100, -100, W + 200, H + 200);
 
     // ---- Boss ----
-    const ev = S.mode === 'title' || S.mode === 'loading' ? null : drawBoss(S.gameNow);
-    if (S.mode === 'title') drawBoss(S.gameNow);
+    const ev = S.mode === 'select' || menuMode ? null : drawBoss(S.gameNow);
+    if (S.mode === 'select') drawBoss(S.gameNow);
 
     // Telegraph-Rand: roter Rahmen pulsiert, sobald der Glint erscheint
     if (ev && ev.glint != null) {
@@ -779,7 +952,7 @@
       g.restore();
     }
 
-    drawHands();
+    if (!menuMode) drawHands();
     R.drawParticles(g);
     g.restore();
 
@@ -802,18 +975,29 @@
     }
 
     if (S.mode === 'fight' || S.mode === 'dead' || S.mode === 'victory') drawHUD();
-    if (S.mode === 'fight') drawIntro();
+    if (S.mode === 'fight' && !S.paused) drawIntro();
     if (S.mode === 'dead') drawDeath();
     if (S.mode === 'complete') drawComplete();
     if (S.mode === 'victory') drawVictory();
-    if (S.mode === 'title') drawTitle();
+    if (S.mode === 'select') drawSelect();
+    if (S.mode === 'menu') drawMenu();
     if (S.mode === 'loading') {
       g.font = `32px "IM Fell English", serif`; g.fillStyle = R.COLORS.PAPER; g.textAlign = 'center';
       g.fillText('The ink is drying…', W / 2, H / 2);
     }
     if (S.paused) {
-      g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(0, 0, W, H);
-      R.woodText(g, 'PAUSED', W / 2, H / 2, `100px "IM Fell English SC", serif`, R.COLORS.PAPER, R.COLORS.INK, 8, 3);
+      g.fillStyle = 'rgba(0,0,0,0.65)'; g.fillRect(0, 0, W, H);
+      R.woodText(g, 'PAUSED', W / 2, H / 2 - 40, `100px "IM Fell English SC", serif`, R.COLORS.PAPER, R.COLORS.INK, 8, 3);
+      g.save();
+      g.font = `34px "IM Fell English SC", serif`;
+      g.fillStyle = R.COLORS.PAPER; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('Space: resume    ·    Esc: main menu', W / 2, H / 2 + 60);
+      if (hardcore()) {
+        g.font = `26px "IM Fell English", serif`;
+        g.fillStyle = R.COLORS.RED;
+        g.fillText('Leaving ends your hardcore run.', W / 2, H / 2 + 110);
+      }
+      g.restore();
     }
     if (S.debug) drawDebug();
     if (A.muted) drawMuted();
@@ -849,9 +1033,9 @@
     vignette = R.makeVignette(W, H);
     const fontLoads = ['42px "IM Fell English SC"', '30px "IM Fell English"', '40px "UnifrakturMaguntia"'].map((f) => document.fonts.load(f));
     await Promise.all([R.loadImages(PT.IMAGES), ...fontLoads]);
-    S.mode = 'title';
     S.bossIdx = Math.min(MAIN, S.stats.unlocked) - 1;
-    titleBoss();
+    toMenu();
+    S.menuIdx = S.stats.used ? 1 : 0;
     // Audio darf erst nach einer Nutzereingabe starten
     const unlock = async () => { await A.init(); A.resume(); A.startAmbient(); };
     window.addEventListener('keydown', unlock, { once: true });

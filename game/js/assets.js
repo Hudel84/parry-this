@@ -14,6 +14,7 @@ PT.IMAGES = {
   bg_henker: 'assets/bg/henker.jpg',
   bg_ceo: 'assets/bg/ceo.jpg',
   bg_gitgud: 'assets/bg/gitgud.jpg',
+  bg_menu: 'assets/bg/menu.jpg',
 };
 
 PT.BOSS_POSES = {
